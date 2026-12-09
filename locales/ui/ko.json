@@ -5,7 +5,7 @@
     "update.check": "업데이트 확인",
     "update.checking": "업데이트 확인 중…",
     "update.install": "v{version} 설치 후 재시작",
-    "update.installing": "데스크톱 앱과 CLI 업데이트 준비 중…",
+    "update.installing": "업데이트 준비 중…",
     "update.latest": "최신 버전을 사용 중입니다.",
     "nav.dashboard": "대시보드",
     "nav.characters": "캐릭터",

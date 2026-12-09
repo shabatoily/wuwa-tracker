@@ -21,11 +21,27 @@ const WORK_DIR: &str = ".wuwa-update";
 const HELPER_ARG: &str = "--apply-staged-update";
 const ERROR_ENV: &str = "WUWA_TRACKER_UPDATE_ERROR";
 
+type Installed = [Option<[u8; 32]>; BINARIES.len()];
+
 #[derive(Serialize, Deserialize)]
 struct Plan {
     version: String,
-    installed: [[u8; 32]; BINARIES.len()],
+    installed: Installed,
     restart: bool,
+}
+
+impl Plan {
+    fn binaries(&self) -> impl Iterator<Item = &'static str> + '_ {
+        BINARIES
+            .into_iter()
+            .zip(&self.installed)
+            .filter_map(|(name, digest)| digest.is_some().then_some(name))
+    }
+
+    fn print_success(&self) {
+        let binaries = self.binaries().collect::<Vec<_>>().join(" and ");
+        println!("Updated {binaries} to {}", self.version);
+    }
 }
 
 #[cfg(feature = "gui")]
@@ -47,7 +63,7 @@ pub(crate) async fn run_cli() -> Result<()> {
     {
         let root = install_root()?;
         apply(&root, stage.path(), &plan)?;
-        println!("Updated Wuwa Tracker and CLI to {}", plan.version);
+        plan.print_success();
     }
     #[cfg(windows)]
     {
@@ -101,7 +117,10 @@ async fn prepare(version: Option<&str>, restart: bool) -> Result<Option<(TempDir
                 "Invalid update directory"
             );
         }
-        Err(error) => return Err(error.into()),
+        Err(error) => {
+            return Err(error)
+                .with_context(|| format!("Could not create update directory {}", work.display()));
+        }
     }
     let stage = tempfile::Builder::new().prefix("stage-").tempdir_in(work)?;
     let path = stage.path().join("archive");
@@ -125,15 +144,6 @@ fn install_root() -> Result<PathBuf> {
     let root = executable
         .parent()
         .context("Executable has no installation folder")?;
-    for binary in BINARIES {
-        ensure!(
-            root.join(binary)
-                .symlink_metadata()
-                .is_ok_and(|meta| meta.is_file()),
-            "Expected {binary} alongside the running executable in {}",
-            root.display()
-        );
-    }
     Ok(root.to_path_buf())
 }
 
@@ -159,11 +169,22 @@ fn digest(path: &Path) -> Result<[u8; 32]> {
     Ok(hasher.finalize().into())
 }
 
-fn installed_digests(root: &Path) -> Result<[[u8; 32]; BINARIES.len()]> {
-    Ok([
-        digest(&root.join(BINARIES[0]))?,
-        digest(&root.join(BINARIES[1]))?,
-    ])
+fn installed_digests(root: &Path) -> Result<Installed> {
+    let mut installed = [None; BINARIES.len()];
+    for (name, key) in BINARIES.into_iter().zip(&mut installed) {
+        let path = root.join(name);
+        match path.symlink_metadata() {
+            Ok(metadata) if metadata.is_file() => *key = Some(digest(&path)?),
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    ensure!(
+        installed.iter().any(Option::is_some),
+        "No installed Wuwa Tracker executables"
+    );
+    Ok(installed)
 }
 
 fn apply(root: &Path, stage: &Path, plan: &Plan) -> Result<()> {
@@ -179,15 +200,15 @@ fn apply(root: &Path, stage: &Path, plan: &Plan) -> Result<()> {
 
     let backups = stage.join("backups");
     fs::create_dir(&backups)?;
-    for name in BINARIES {
+    for name in plan.binaries() {
         let backup = backups.join(name);
         fs::copy(root.join(name), &backup)?;
         File::options().write(true).open(backup)?.sync_all()?;
     }
-    // 백업 디렉터리의 이동을 커밋 경계로 삼아 중단 시 두 파일을 복구할 수 있습니다.
+    // 백업 디렉터리의 이동을 커밋 경계로 삼아 중단 시 교체 대상 전체를 복구할 수 있습니다.
     fs::rename(&backups, &rollback)?;
     let result = (|| -> Result<()> {
-        for name in BINARIES {
+        for name in plan.binaries() {
             fs::rename(stage.join(name), root.join(name)).with_context(|| {
                 format!("Could not replace {name}. Close running instances and retry")
             })?;
@@ -280,7 +301,7 @@ pub fn run_helper() -> Result<bool> {
         }
         app.spawn().context("Could not restart Wuwa Tracker")?;
     } else if result.is_ok() {
-        println!("Updated Wuwa Tracker and CLI to {}", plan.version);
+        plan.print_success();
     }
     result.map(|()| true)
 }
@@ -345,6 +366,22 @@ mod tests {
             restart: false,
         };
         (root, stage, plan)
+    }
+
+    #[test]
+    fn updates_only_the_executable_present_in_a_standalone_installation() {
+        for (keep, omit) in [(BINARIES[0], BINARIES[1]), (BINARIES[1], BINARIES[0])] {
+            let (root, stage, mut plan) = prepared_pair();
+            fs::remove_file(root.path().join(omit)).unwrap();
+            plan.installed = installed_digests(root.path()).unwrap();
+
+            apply(root.path(), stage.path(), &plan).unwrap();
+            assert_eq!(
+                fs::read_to_string(root.path().join(keep)).unwrap(),
+                format!("new {keep}")
+            );
+            assert!(!root.path().join(omit).exists());
+        }
     }
 
     #[test]

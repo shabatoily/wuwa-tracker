@@ -5,7 +5,7 @@
     "update.check": "Check for updates",
     "update.checking": "Checking for updates…",
     "update.install": "Install v{version} and restart",
-    "update.installing": "Preparing the desktop app and CLI update…",
+    "update.installing": "Preparing the update…",
     "update.latest": "Wuwa Tracker is up to date.",
     "nav.dashboard": "Dashboard",
     "nav.characters": "Characters",
