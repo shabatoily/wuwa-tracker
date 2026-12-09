@@ -19,6 +19,8 @@ const BINARIES: [&str; 2] = ["wuwa-tracker", "wuwa-tracker-cli"];
 #[cfg(windows)]
 const BINARIES: [&str; 2] = ["wuwa-tracker.exe", "wuwa-tracker-cli.exe"];
 const WORK_DIR: &str = ".wuwa-update";
+const USER_INSTALL_DIR: &str = ".wuwa-tracker";
+const USER_WORK_DIR: &str = "update";
 const HELPER_ARG: &str = "--apply-staged-update";
 const ERROR_ENV: &str = "WUWA_TRACKER_UPDATE_ERROR";
 
@@ -150,7 +152,7 @@ async fn prepare(version: Option<&str>, restart: bool) -> Result<Option<(TempDir
         restart,
     };
 
-    let work = root.join(WORK_DIR);
+    let work = update_work_dir(&root);
     match fs::create_dir(&work) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
@@ -189,20 +191,43 @@ fn install_root() -> Result<PathBuf> {
     Ok(root.to_path_buf())
 }
 
+fn update_work_dir(root: &Path) -> PathBuf {
+    if root.ends_with(Path::new(USER_INSTALL_DIR).join("bin")) {
+        root.with_file_name(USER_WORK_DIR)
+    } else {
+        root.join(WORK_DIR)
+    }
+}
+
+fn installation_for_work_dir(work: &Path) -> Result<PathBuf> {
+    let parent = work.parent().context("Missing installation folder")?;
+    if work.file_name().is_some_and(|name| name == WORK_DIR) {
+        return Ok(parent.to_path_buf());
+    }
+    ensure!(
+        work.file_name().is_some_and(|name| name == USER_WORK_DIR)
+            && parent
+                .file_name()
+                .is_some_and(|name| name == USER_INSTALL_DIR),
+        "Invalid update work folder"
+    );
+    Ok(parent.join("bin"))
+}
+
 fn lock(root: &Path) -> Result<File> {
     let file = File::options()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
-        .open(root.join(WORK_DIR).join("lock"))?;
+        .open(update_work_dir(root).join("lock"))?;
     file.try_lock()
         .context("Another Wuwa Tracker update is in progress")?;
     Ok(file)
 }
 
 fn rollback_dir(root: &Path) -> PathBuf {
-    root.join(WORK_DIR).join("rollback")
+    update_work_dir(root).join("rollback")
 }
 
 fn digest(path: &Path) -> Result<[u8; 32]> {
@@ -288,7 +313,7 @@ fn start_helper(stage: TempDir, plan: &Plan) -> Result<()> {
     let root = install_root()?;
     let _lock = lock(&root)?;
     let helper = if cfg!(windows) {
-        root.join(WORK_DIR).join("helper.exe")
+        update_work_dir(&root).join("helper.exe")
     } else {
         stage.path().join("helper")
     };
@@ -315,14 +340,13 @@ pub fn run_helper() -> Result<bool> {
     let stage = PathBuf::from(args.next().context("Missing update staging folder")?);
     let work = stage.parent().context("Missing update work folder")?;
     ensure!(
-        work.file_name().is_some_and(|name| name == WORK_DIR)
-            && stage
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("stage-")),
+        stage
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("stage-")),
         "Invalid update staging folder"
     );
-    let root = work.parent().context("Missing installation folder")?;
+    let root = installation_for_work_dir(work)?;
     let plan: Plan = serde_json::from_slice(&fs::read(stage.join("plan.json"))?)?;
 
     #[cfg(windows)]
@@ -331,7 +355,7 @@ pub fn run_helper() -> Result<bool> {
     #[cfg(windows)]
     wait_for_parent(parent)?;
 
-    let result = apply(root, &stage, &plan);
+    let result = apply(&root, &stage, &plan);
     if let Err(error) = fs::remove_dir_all(&stage) {
         eprintln!("Could not remove the update staging folder: {error}");
     }
@@ -417,6 +441,33 @@ mod tests {
             "/Applications/Wuwa Tracker.app/Contents/MacOS"
         )));
         assert!(!is_macos_bundle(Path::new("/usr/local/bin")));
+    }
+
+    #[test]
+    fn keeps_home_installation_work_files_out_of_bin() {
+        let home = tempfile::tempdir().unwrap();
+        let app = home.path().join(USER_INSTALL_DIR);
+        let root = app.join("bin");
+        let work = app.join(USER_WORK_DIR);
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir(&work).unwrap();
+        assert_eq!(update_work_dir(&root), work);
+        assert_eq!(installation_for_work_dir(&work).unwrap(), root);
+
+        let stage = tempfile::tempdir_in(&work).unwrap();
+        let cli = BINARIES[1];
+        fs::write(root.join(cli), "old").unwrap();
+        fs::write(stage.path().join(cli), "new").unwrap();
+        let plan = Plan {
+            version: "9.0.0".to_string(),
+            installed: installed_digests(&root).unwrap(),
+            restart: false,
+        };
+
+        apply(&root, stage.path(), &plan).unwrap();
+        assert_eq!(fs::read_to_string(root.join(cli)).unwrap(), "new");
+        assert!(work.join("lock").is_file());
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
     }
 
     #[test]
