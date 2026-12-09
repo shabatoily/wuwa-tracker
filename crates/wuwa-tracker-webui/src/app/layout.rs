@@ -1,5 +1,5 @@
 use super::state::{AppState, Page};
-use crate::{api, i18n::Locale};
+use crate::{api, i18n::Locale, types::UpdateOffer};
 use leptos::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
@@ -66,7 +66,7 @@ pub(super) fn Header(state: AppState) -> impl IntoView {
 
 #[component]
 fn UpdateControl(state: AppState) -> impl IntoView {
-    let available = RwSignal::new(None::<String>);
+    let available = RwSignal::new(None::<UpdateOffer>);
     let status = RwSignal::new(None::<&'static str>);
     let error = RwSignal::new(None::<String>);
     let busy = RwSignal::new(false);
@@ -84,11 +84,12 @@ fn UpdateControl(state: AppState) -> impl IntoView {
                 on:click=move |_| {
                     busy.set(true);
                     error.set(None);
-                    let version = available.get_untracked();
+                    let update = available.get_untracked();
                     spawn_local(async move {
-                        if let Some(version) = version {
+                        if let Some(update) = update {
                             status.set(Some("update.installing"));
-                            match api::install_update(&version).await {
+                            match api::install_update(&update.version).await {
+                                Ok(()) if update.download_only => status.set(Some("update.download_opened")),
                                 Ok(()) => return,
                                 Err(message) => {
                                     available.set(None);
@@ -99,8 +100,8 @@ fn UpdateControl(state: AppState) -> impl IntoView {
                         } else {
                             status.set(Some("update.checking"));
                             match api::check_update().await {
-                                Ok(Some(version)) => {
-                                    available.set(Some(version));
+                                Ok(Some(update)) => {
+                                    available.set(Some(update));
                                     status.set(None);
                                 }
                                 Ok(None) => status.set(Some("update.latest")),
@@ -115,7 +116,10 @@ fn UpdateControl(state: AppState) -> impl IntoView {
                 }
             >
                 {move || match available.get() {
-                    Some(version) => state.i18n.format("update.install", &[("version", version)]),
+                    Some(update) => {
+                        let key = if update.download_only { "update.download" } else { "update.install" };
+                        state.i18n.format(key, &[("version", update.version)])
+                    }
                     None => state.i18n.text("update.check"),
                 }}
             </button>

@@ -105,6 +105,14 @@ jobs:
           cp target/release/wuwa-tracker-cli "dist/${TARGET}/wuwa-tracker-cli"
           tar -czf "dist/${TARGET}.tar.gz" -C dist "${TARGET}"
 
+      - name: Package macOS desktop app
+        if: matrix.os == 'darwin'
+        shell: bash
+        run: |
+          bash scripts/package-macos-dmg.sh target/release/wuwa-tracker \
+            "${{ steps.version.outputs.version }}" \
+            "dist/wuwa-tracker-${{ steps.version.outputs.tag }}-darwin-${{ matrix.arch }}.dmg"
+
       - name: Package Windows
         if: matrix.os == 'windows'
         shell: pwsh
@@ -121,7 +129,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: wuwa-tracker-${{ steps.version.outputs.tag }}-${{ matrix.os }}-${{ matrix.arch }}
-          path: dist/*.${{ matrix.archive_ext }}
+          path: |
+            dist/*.${{ matrix.archive_ext }}
+            dist/*.dmg
           if-no-files-found: error
 
   release:

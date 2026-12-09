@@ -4,11 +4,11 @@ use tauri::State;
 use wuwa_tracker_core::{reporter::ReportFormat, translations, AppError};
 use wuwa_tracker_types::{
     ConfigResponse, EchoSetsResponse, ExportResponse, FetchResult, PlayersResponse, ScanResponse,
-    StatsResponse,
+    StatsResponse, UpdateOffer,
 };
 
 #[tauri::command]
-pub async fn check_update() -> Result<Option<String>, String> {
+pub async fn check_update() -> Result<Option<UpdateOffer>, String> {
     crate::update::check()
         .await
         .map_err(|error| format!("{error:#}"))
@@ -16,10 +16,12 @@ pub async fn check_update() -> Result<Option<String>, String> {
 
 #[tauri::command]
 pub async fn install_update(app: tauri::AppHandle, version: String) -> Result<(), String> {
-    crate::update::restart_with_update(&version)
+    let restart = crate::update::install_gui_update(&version)
         .await
         .map_err(|error| format!("{error:#}"))?;
-    app.exit(0);
+    if restart {
+        app.exit(0);
+    }
     Ok(())
 }
 
