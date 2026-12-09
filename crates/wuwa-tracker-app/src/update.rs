@@ -2,6 +2,7 @@ mod archive;
 mod github;
 
 use anyhow::{ensure, Context, Result};
+use github::Package;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -18,23 +19,50 @@ const BINARIES: [&str; 2] = ["wuwa-tracker", "wuwa-tracker-cli"];
 #[cfg(windows)]
 const BINARIES: [&str; 2] = ["wuwa-tracker.exe", "wuwa-tracker-cli.exe"];
 const WORK_DIR: &str = ".wuwa-update";
+const USER_INSTALL_DIR: &str = ".wuwa-tracker";
+const USER_WORK_DIR: &str = "update";
 const HELPER_ARG: &str = "--apply-staged-update";
 const ERROR_ENV: &str = "WUWA_TRACKER_UPDATE_ERROR";
+
+type Installed = [Option<[u8; 32]>; BINARIES.len()];
 
 #[derive(Serialize, Deserialize)]
 struct Plan {
     version: String,
-    installed: [[u8; 32]; BINARIES.len()],
+    installed: Installed,
     restart: bool,
 }
 
+impl Plan {
+    fn binaries(&self) -> impl Iterator<Item = &'static str> + '_ {
+        BINARIES
+            .into_iter()
+            .zip(&self.installed)
+            .filter_map(|(name, digest)| digest.is_some().then_some(name))
+    }
+
+    fn print_success(&self) {
+        let binaries = self.binaries().collect::<Vec<_>>().join(" and ");
+        println!("Updated {binaries} to {}", self.version);
+    }
+}
+
 #[cfg(feature = "gui")]
-pub(crate) async fn check() -> Result<Option<String>> {
+pub(crate) async fn check() -> Result<Option<wuwa_tracker_types::UpdateOffer>> {
     let root = install_root()?;
     let client = github::client()?;
-    Ok(github::latest(&client, rollback_dir(&root).exists())
+    let download_only = is_macos_bundle(&root);
+    let (package, repair) = if download_only {
+        (Package::Dmg, false)
+    } else {
+        (Package::Archive, rollback_dir(&root).try_exists()?)
+    };
+    Ok(github::latest(&client, package, repair)
         .await?
-        .map(|candidate| candidate.version.to_string()))
+        .map(|candidate| wuwa_tracker_types::UpdateOffer {
+            version: candidate.version.to_string(),
+            download_only,
+        }))
 }
 
 pub(crate) async fn run_cli() -> Result<()> {
@@ -47,7 +75,7 @@ pub(crate) async fn run_cli() -> Result<()> {
     {
         let root = install_root()?;
         apply(&root, stage.path(), &plan)?;
-        println!("Updated Wuwa Tracker and CLI to {}", plan.version);
+        plan.print_success();
     }
     #[cfg(windows)]
     {
@@ -58,11 +86,41 @@ pub(crate) async fn run_cli() -> Result<()> {
 }
 
 #[cfg(feature = "gui")]
-pub(crate) async fn restart_with_update(version: &str) -> Result<()> {
+pub(crate) async fn install_gui_update(version: &str) -> Result<bool> {
+    if is_macos_bundle(&install_root()?) {
+        let client = github::client()?;
+        let candidate = github::latest(&client, Package::Dmg, false)
+            .await?
+            .context("The selected update is no longer available")?;
+        ensure!(
+            candidate.version.to_string() == version,
+            "A newer release is available. Check for updates again."
+        );
+        let url = candidate.download_url();
+        tokio::task::spawn_blocking(move || {
+            let status = Command::new("/usr/bin/open").arg(url).status()?;
+            ensure!(status.success(), "Could not open the macOS update download");
+            Ok::<(), anyhow::Error>(())
+        })
+        .await??;
+        return Ok(false);
+    }
+
     let (stage, plan) = prepare(Some(version), true)
         .await?
         .context("The selected update is no longer available")?;
-    start_helper(stage, &plan)
+    start_helper(stage, &plan)?;
+    Ok(true)
+}
+
+#[cfg(feature = "gui")]
+fn is_macos_bundle(executable_directory: &Path) -> bool {
+    cfg!(target_os = "macos")
+        && executable_directory.ends_with("Contents/MacOS")
+        && executable_directory
+            .ancestors()
+            .nth(2)
+            .is_some_and(|bundle| bundle.extension().is_some_and(|ext| ext == "app"))
 }
 
 #[cfg(feature = "gui")]
@@ -78,7 +136,9 @@ async fn prepare(version: Option<&str>, restart: bool) -> Result<Option<(TempDir
     })
     .await??;
     let client = github::client()?;
-    let Some(candidate) = github::latest(&client, rollback_dir(&root).try_exists()?).await? else {
+    let Some(candidate) =
+        github::latest(&client, Package::Archive, rollback_dir(&root).try_exists()?).await?
+    else {
         return Ok(None);
     };
     let target = candidate.version.to_string();
@@ -92,7 +152,7 @@ async fn prepare(version: Option<&str>, restart: bool) -> Result<Option<(TempDir
         restart,
     };
 
-    let work = root.join(WORK_DIR);
+    let work = update_work_dir(&root);
     match fs::create_dir(&work) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
@@ -101,7 +161,10 @@ async fn prepare(version: Option<&str>, restart: bool) -> Result<Option<(TempDir
                 "Invalid update directory"
             );
         }
-        Err(error) => return Err(error.into()),
+        Err(error) => {
+            return Err(error)
+                .with_context(|| format!("Could not create update directory {}", work.display()));
+        }
     }
     let stage = tempfile::Builder::new().prefix("stage-").tempdir_in(work)?;
     let path = stage.path().join("archive");
@@ -125,16 +188,30 @@ fn install_root() -> Result<PathBuf> {
     let root = executable
         .parent()
         .context("Executable has no installation folder")?;
-    for binary in BINARIES {
-        ensure!(
-            root.join(binary)
-                .symlink_metadata()
-                .is_ok_and(|meta| meta.is_file()),
-            "Expected {binary} alongside the running executable in {}",
-            root.display()
-        );
-    }
     Ok(root.to_path_buf())
+}
+
+fn update_work_dir(root: &Path) -> PathBuf {
+    if root.ends_with(Path::new(USER_INSTALL_DIR).join("bin")) {
+        root.with_file_name(USER_WORK_DIR)
+    } else {
+        root.join(WORK_DIR)
+    }
+}
+
+fn installation_for_work_dir(work: &Path) -> Result<PathBuf> {
+    let parent = work.parent().context("Missing installation folder")?;
+    if work.file_name().is_some_and(|name| name == WORK_DIR) {
+        return Ok(parent.to_path_buf());
+    }
+    ensure!(
+        work.file_name().is_some_and(|name| name == USER_WORK_DIR)
+            && parent
+                .file_name()
+                .is_some_and(|name| name == USER_INSTALL_DIR),
+        "Invalid update work folder"
+    );
+    Ok(parent.join("bin"))
 }
 
 fn lock(root: &Path) -> Result<File> {
@@ -143,14 +220,14 @@ fn lock(root: &Path) -> Result<File> {
         .write(true)
         .create(true)
         .truncate(false)
-        .open(root.join(WORK_DIR).join("lock"))?;
+        .open(update_work_dir(root).join("lock"))?;
     file.try_lock()
         .context("Another Wuwa Tracker update is in progress")?;
     Ok(file)
 }
 
 fn rollback_dir(root: &Path) -> PathBuf {
-    root.join(WORK_DIR).join("rollback")
+    update_work_dir(root).join("rollback")
 }
 
 fn digest(path: &Path) -> Result<[u8; 32]> {
@@ -159,11 +236,22 @@ fn digest(path: &Path) -> Result<[u8; 32]> {
     Ok(hasher.finalize().into())
 }
 
-fn installed_digests(root: &Path) -> Result<[[u8; 32]; BINARIES.len()]> {
-    Ok([
-        digest(&root.join(BINARIES[0]))?,
-        digest(&root.join(BINARIES[1]))?,
-    ])
+fn installed_digests(root: &Path) -> Result<Installed> {
+    let mut installed = [None; BINARIES.len()];
+    for (name, key) in BINARIES.into_iter().zip(&mut installed) {
+        let path = root.join(name);
+        match path.symlink_metadata() {
+            Ok(metadata) if metadata.is_file() => *key = Some(digest(&path)?),
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    ensure!(
+        installed.iter().any(Option::is_some),
+        "No installed Wuwa Tracker executables"
+    );
+    Ok(installed)
 }
 
 fn apply(root: &Path, stage: &Path, plan: &Plan) -> Result<()> {
@@ -179,15 +267,15 @@ fn apply(root: &Path, stage: &Path, plan: &Plan) -> Result<()> {
 
     let backups = stage.join("backups");
     fs::create_dir(&backups)?;
-    for name in BINARIES {
+    for name in plan.binaries() {
         let backup = backups.join(name);
         fs::copy(root.join(name), &backup)?;
         File::options().write(true).open(backup)?.sync_all()?;
     }
-    // 백업 디렉터리의 이동을 커밋 경계로 삼아 중단 시 두 파일을 복구할 수 있습니다.
+    // 백업 디렉터리의 이동을 커밋 경계로 삼아 중단 시 교체 대상 전체를 복구할 수 있습니다.
     fs::rename(&backups, &rollback)?;
     let result = (|| -> Result<()> {
-        for name in BINARIES {
+        for name in plan.binaries() {
             fs::rename(stage.join(name), root.join(name)).with_context(|| {
                 format!("Could not replace {name}. Close running instances and retry")
             })?;
@@ -225,7 +313,7 @@ fn start_helper(stage: TempDir, plan: &Plan) -> Result<()> {
     let root = install_root()?;
     let _lock = lock(&root)?;
     let helper = if cfg!(windows) {
-        root.join(WORK_DIR).join("helper.exe")
+        update_work_dir(&root).join("helper.exe")
     } else {
         stage.path().join("helper")
     };
@@ -252,14 +340,13 @@ pub fn run_helper() -> Result<bool> {
     let stage = PathBuf::from(args.next().context("Missing update staging folder")?);
     let work = stage.parent().context("Missing update work folder")?;
     ensure!(
-        work.file_name().is_some_and(|name| name == WORK_DIR)
-            && stage
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("stage-")),
+        stage
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("stage-")),
         "Invalid update staging folder"
     );
-    let root = work.parent().context("Missing installation folder")?;
+    let root = installation_for_work_dir(work)?;
     let plan: Plan = serde_json::from_slice(&fs::read(stage.join("plan.json"))?)?;
 
     #[cfg(windows)]
@@ -268,7 +355,7 @@ pub fn run_helper() -> Result<bool> {
     #[cfg(windows)]
     wait_for_parent(parent)?;
 
-    let result = apply(root, &stage, &plan);
+    let result = apply(&root, &stage, &plan);
     if let Err(error) = fs::remove_dir_all(&stage) {
         eprintln!("Could not remove the update staging folder: {error}");
     }
@@ -280,7 +367,7 @@ pub fn run_helper() -> Result<bool> {
         }
         app.spawn().context("Could not restart Wuwa Tracker")?;
     } else if result.is_ok() {
-        println!("Updated Wuwa Tracker and CLI to {}", plan.version);
+        plan.print_success();
     }
     result.map(|()| true)
 }
@@ -345,6 +432,58 @@ mod tests {
             restart: false,
         };
         (root, stage, plan)
+    }
+
+    #[cfg(all(target_os = "macos", feature = "gui"))]
+    #[test]
+    fn treats_a_macos_app_bundle_as_a_disk_image_installation() {
+        assert!(is_macos_bundle(Path::new(
+            "/Applications/Wuwa Tracker.app/Contents/MacOS"
+        )));
+        assert!(!is_macos_bundle(Path::new("/usr/local/bin")));
+    }
+
+    #[test]
+    fn keeps_home_installation_work_files_out_of_bin() {
+        let home = tempfile::tempdir().unwrap();
+        let app = home.path().join(USER_INSTALL_DIR);
+        let root = app.join("bin");
+        let work = app.join(USER_WORK_DIR);
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir(&work).unwrap();
+        assert_eq!(update_work_dir(&root), work);
+        assert_eq!(installation_for_work_dir(&work).unwrap(), root);
+
+        let stage = tempfile::tempdir_in(&work).unwrap();
+        let cli = BINARIES[1];
+        fs::write(root.join(cli), "old").unwrap();
+        fs::write(stage.path().join(cli), "new").unwrap();
+        let plan = Plan {
+            version: "9.0.0".to_string(),
+            installed: installed_digests(&root).unwrap(),
+            restart: false,
+        };
+
+        apply(&root, stage.path(), &plan).unwrap();
+        assert_eq!(fs::read_to_string(root.join(cli)).unwrap(), "new");
+        assert!(work.join("lock").is_file());
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn updates_only_the_executable_present_in_a_standalone_installation() {
+        for (keep, omit) in [(BINARIES[0], BINARIES[1]), (BINARIES[1], BINARIES[0])] {
+            let (root, stage, mut plan) = prepared_pair();
+            fs::remove_file(root.path().join(omit)).unwrap();
+            plan.installed = installed_digests(root.path()).unwrap();
+
+            apply(root.path(), stage.path(), &plan).unwrap();
+            assert_eq!(
+                fs::read_to_string(root.path().join(keep)).unwrap(),
+                format!("new {keep}")
+            );
+            assert!(!root.path().join(omit).exists());
+        }
     }
 
     #[test]

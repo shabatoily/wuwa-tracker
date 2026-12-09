@@ -149,12 +149,25 @@ cargo run -p wuwa-tracker --no-default-features --bin wuwa-tracker-cli -- db cha
 cargo run -p wuwa-tracker --no-default-features --bin wuwa-tracker-cli -- --dbpath ./store.json --logpath ./wuwa-tracker.log serve
 ```
 
-## 업데이트
+## 설치 및 업데이트
 
-- GitHub 릴리즈 압축 파일을 풀고 GUI와 CLI를 쓰기 가능한 같은 폴더에 유지.
-- CLI에서 `wuwa-tracker-cli update`로 두 실행 파일 업데이트. Windows에서는 CLI 종료 후 적용.
-- 데스크톱 앱에서 **업데이트 확인** → **설치 후 재시작** 선택 시 두 실행 파일 업데이트 후 앱 재시작.
-- 업데이트 기능이 들어간 첫 릴리즈는 수동 설치 필요.
+macOS와 Linux에서 GitHub 릴리즈의 `tar.gz`를 풀고 다음 명령으로 CLI 설치.
+
+```bash
+./install.sh
+```
+
+PATH에 설치 경로가 없으면 기본 셸에 맞는 설정 명령 출력. zsh는 `.zshrc`, Bash는 macOS의 `.bash_profile` 또는 Linux의 `.bashrc`에 추가할 명령과 현재 터미널용 `export PATH`를 각각 안내. fish는 현재 세션과 이후 세션에 적용할 `fish_add_path` 명령 안내.
+
+- 압축 파일의 GUI도 설치하려면 `./install.sh --with-gui` 실행.
+- 설치 경로는 `~/.wuwa-tracker/bin/`. 이미 있는 실행 파일은 `wuwa-tracker-cli update`로 업데이트.
+- 홈 설치의 업데이트 잠금 및 작업 파일은 `~/.wuwa-tracker/update/`에 저장. 설치 및 업데이트에 `sudo` 불필요.
+
+- macOS GUI는 해당 아키텍처의 `.dmg`를 열어 `Wuwa Tracker.app`을 응용 프로그램 폴더로 이동. 릴리스에서 Developer ID 서명·공증 없이 생성하므로 macOS가 최초 실행을 차단할 수 있음.
+- macOS 앱에서 **업데이트 확인** → **다운로드 (.dmg)** 선택 시 기본 브라우저에서 새 설치 이미지 다운로드. 앱을 종료하고 응용 프로그램 폴더에서 교체.
+- 압축 파일에서 꺼낸 데스크톱 앱은 **업데이트 확인** → **설치 후 재시작**으로 업데이트 및 재시작.
+- 같은 폴더에 GUI와 CLI가 모두 있으면 함께 업데이트. 단독으로 설치한 경우 해당 실행 파일만 업데이트. Windows CLI는 종료 후 적용.
+- 단독 업데이트를 지원하는 첫 릴리즈는 수동 설치 필요.
 
 ## API Spec
 

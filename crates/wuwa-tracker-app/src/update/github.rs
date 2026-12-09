@@ -27,6 +27,25 @@ pub(super) struct Candidate {
     pub asset: Asset,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Package {
+    Archive,
+    #[cfg(feature = "gui")]
+    Dmg,
+}
+
+#[cfg(feature = "gui")]
+impl Candidate {
+    pub fn download_url(&self) -> String {
+        format!(
+            "{}/releases/download/v{}/{}",
+            env!("CARGO_PKG_REPOSITORY"),
+            self.version,
+            self.asset.name
+        )
+    }
+}
+
 pub(super) fn client() -> Result<Client> {
     Ok(Client::builder()
         .https_only(true)
@@ -36,7 +55,11 @@ pub(super) fn client() -> Result<Client> {
         .build()?)
 }
 
-pub(super) async fn latest(client: &Client, repair: bool) -> Result<Option<Candidate>> {
+pub(super) async fn latest(
+    client: &Client,
+    package: Package,
+    repair: bool,
+) -> Result<Option<Candidate>> {
     let repository = env!("CARGO_PKG_REPOSITORY")
         .strip_prefix("https://github.com/")
         .context("Expected a GitHub repository URL")?;
@@ -62,7 +85,7 @@ pub(super) async fn latest(client: &Client, repair: bool) -> Result<Option<Candi
         return Ok(None);
     }
 
-    let name = asset_name(&release.tag_name, consts::OS, consts::ARCH)?;
+    let name = asset_name(&release.tag_name, consts::OS, consts::ARCH, package)?;
     let asset = release
         .assets
         .into_iter()
@@ -71,12 +94,16 @@ pub(super) async fn latest(client: &Client, repair: bool) -> Result<Option<Candi
     Ok(Some(Candidate { version, asset }))
 }
 
-fn asset_name(tag: &str, os: &str, arch: &str) -> Result<String> {
-    let platform = match (os, arch) {
-        ("linux", "x86_64") => "linux-amd64.tar.gz",
-        ("macos", "x86_64") => "darwin-amd64.tar.gz",
-        ("macos", "aarch64") => "darwin-arm64.tar.gz",
-        ("windows", "x86_64") => "windows-amd64.zip",
+fn asset_name(tag: &str, os: &str, arch: &str, package: Package) -> Result<String> {
+    let platform = match (os, arch, package) {
+        ("linux", "x86_64", Package::Archive) => "linux-amd64.tar.gz",
+        ("macos", "x86_64", Package::Archive) => "darwin-amd64.tar.gz",
+        ("macos", "aarch64", Package::Archive) => "darwin-arm64.tar.gz",
+        ("windows", "x86_64", Package::Archive) => "windows-amd64.zip",
+        #[cfg(feature = "gui")]
+        ("macos", "x86_64", Package::Dmg) => "darwin-amd64.dmg",
+        #[cfg(feature = "gui")]
+        ("macos", "aarch64", Package::Dmg) => "darwin-arm64.dmg",
         _ => bail!("No release package for {os}/{arch}"),
     };
     Ok(format!("wuwa-tracker-{tag}-{platform}"))
@@ -133,10 +160,21 @@ mod tests {
             ("windows", "x86_64", "windows-amd64.zip"),
         ] {
             assert_eq!(
-                asset_name("v1.2.3", os, arch).unwrap(),
+                asset_name("v1.2.3", os, arch, Package::Archive).unwrap(),
                 format!("wuwa-tracker-v1.2.3-{suffix}")
             );
         }
-        assert!(asset_name("v1.2.3", "windows", "aarch64").is_err());
+        assert!(asset_name("v1.2.3", "windows", "aarch64", Package::Archive).is_err());
+    }
+
+    #[cfg(feature = "gui")]
+    #[test]
+    fn selects_the_dmg_for_each_macos_architecture() {
+        for (arch, suffix) in [("x86_64", "amd64"), ("aarch64", "arm64")] {
+            assert_eq!(
+                asset_name("v1.2.3", "macos", arch, Package::Dmg).unwrap(),
+                format!("wuwa-tracker-v1.2.3-darwin-{suffix}.dmg")
+            );
+        }
     }
 }

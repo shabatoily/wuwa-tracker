@@ -5901,7 +5901,7 @@ dependencies = [
 
 [[package]]
 name = "wuwa-tracker"
-version = "1.5.4"
+version = "1.6.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -5929,7 +5929,7 @@ dependencies = [
 
 [[package]]
 name = "wuwa-tracker-core"
-version = "1.5.4"
+version = "1.6.0"
 dependencies = [
  "anyhow",
  "askama",
@@ -5948,14 +5948,14 @@ dependencies = [
 
 [[package]]
 name = "wuwa-tracker-types"
-version = "1.5.4"
+version = "1.6.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "wuwa-tracker-webui"
-version = "1.5.4"
+version = "1.6.0"
 dependencies = [
  "gloo-net 0.8.0",
  "js-sys",
