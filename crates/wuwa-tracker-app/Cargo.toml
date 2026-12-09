@@ -17,16 +17,28 @@ tauri-build = { workspace = true, optional = true }
 anyhow.workspace = true
 axum.workspace = true
 clap.workspace = true
+reqwest.workspace = true
+semver = "1"
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.10"
 tauri = { workspace = true, optional = true }
-tokio.workspace = true
+tempfile = "3"
+tokio = { workspace = true, features = ["fs", "io-util"] }
 tower-http.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 unicode-width.workspace = true
 wuwa-tracker-core = { path = "../wuwa-tracker-core" }
 wuwa-tracker-types = { path = "../wuwa-tracker-types" }
+
+[target.'cfg(unix)'.dependencies]
+flate2 = "1"
+tar = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [[bin]]
 name = "wuwa-tracker"

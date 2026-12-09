@@ -7,6 +7,7 @@ pub mod http;
 pub mod logging;
 pub mod service;
 pub mod settings;
+pub mod update;
 pub mod webui_assets;
 
 use anyhow::Result;
@@ -36,6 +37,8 @@ enum Command {
     Serve(http::ServeArgs),
     #[command(about = "Print the application version")]
     Version,
+    #[command(about = "Update the desktop app and CLI together")]
+    Update,
     #[command(about = "Scan a game directory or log file for a tracking URL")]
     Scan(cli::ScanArgs),
     #[command(about = "Generate a report from a URL or saved JSON file")]
@@ -55,10 +58,16 @@ enum Command {
 }
 
 pub async fn run_cli() -> Result<()> {
+    if update::run_helper()? {
+        return Ok(());
+    }
     let cli = Cli::parse();
     if matches!(&cli.command, Some(Command::Version)) {
         println!("{}", env!("CARGO_PKG_VERSION"));
         return Ok(());
+    }
+    if matches!(&cli.command, Some(Command::Update)) {
+        return update::run_cli().await;
     }
 
     let cfg = build_config(cli.db_path.clone(), cli.log_path.clone());
@@ -77,6 +86,7 @@ pub async fn run_cli() -> Result<()> {
     match cli.command {
         Some(Command::Serve(args)) => http::serve(args, service).await,
         Some(Command::Version) => unreachable!("version command is handled before service setup"),
+        Some(Command::Update) => unreachable!("update command is handled before service setup"),
         Some(Command::Scan(args)) => cli::scan(args, service),
         Some(Command::Report(args)) => cli::report(args, service).await,
         Some(Command::Run(args)) => cli::run(args, service).await,

@@ -8,6 +8,27 @@ use wuwa_tracker_types::{
 };
 
 #[tauri::command]
+pub async fn check_update() -> Result<Option<String>, String> {
+    crate::update::check()
+        .await
+        .map_err(|error| format!("{error:#}"))
+}
+
+#[tauri::command]
+pub async fn install_update(app: tauri::AppHandle, version: String) -> Result<(), String> {
+    crate::update::restart_with_update(&version)
+        .await
+        .map_err(|error| format!("{error:#}"))?;
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn update_restart_error() -> Option<String> {
+    crate::update::restart_error()
+}
+
+#[tauri::command]
 pub fn get_config(
     service: State<'_, Service>,
     lang: Option<String>,

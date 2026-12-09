@@ -149,6 +149,13 @@ cargo run -p wuwa-tracker --no-default-features --bin wuwa-tracker-cli -- db cha
 cargo run -p wuwa-tracker --no-default-features --bin wuwa-tracker-cli -- --dbpath ./store.json --logpath ./wuwa-tracker.log serve
 ```
 
+## 업데이트
+
+- GitHub 릴리즈 압축 파일을 풀고 GUI와 CLI를 쓰기 가능한 같은 폴더에 유지.
+- CLI에서 `wuwa-tracker-cli update`로 두 실행 파일 업데이트. Windows에서는 CLI 종료 후 적용.
+- 데스크톱 앱에서 **업데이트 확인** → **설치 후 재시작** 선택 시 두 실행 파일 업데이트 후 앱 재시작.
+- 업데이트 기능이 들어간 첫 릴리즈는 수동 설치 필요.
+
 ## API Spec
 
 | Method | Path | 설명 |
