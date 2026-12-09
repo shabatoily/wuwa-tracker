@@ -151,15 +151,16 @@ cargo run -p wuwa-tracker --no-default-features --bin wuwa-tracker-cli -- --dbpa
 
 ## 설치 및 업데이트
 
-macOS와 Linux에서 GitHub 릴리즈의 `tar.gz`를 풀고 다음 명령으로 CLI 설치.
+macOS와 Linux에서 GitHub 릴리즈의 설치 스크립트를 내려받아 CLI 설치. 스크립트가 OS와 아키텍처에 맞는 최신 릴리스를 다운로드.
 
 ```bash
-./install.sh
+curl -fL -o install.sh https://github.com/shabatoily/wuwa-tracker/releases/latest/download/install.sh
+sh ./install.sh
 ```
 
 PATH에 설치 경로가 없으면 기본 셸에 맞는 설정 명령 출력. zsh는 `.zshrc`, Bash는 macOS의 `.bash_profile` 또는 Linux의 `.bashrc`에 추가할 명령과 현재 터미널용 `export PATH`를 각각 안내. fish는 현재 세션과 이후 세션에 적용할 `fish_add_path` 명령 안내.
 
-- 압축 파일의 GUI도 설치하려면 `./install.sh --with-gui` 실행.
+- CLI와 압축본 GUI를 함께 설치하려면 `sh ./install.sh --with-gui` 실행.
 - 설치 경로는 `~/.wuwa-tracker/bin/`. 이미 있는 실행 파일은 `wuwa-tracker-cli update`로 업데이트.
 - 홈 설치의 업데이트 잠금 및 작업 파일은 `~/.wuwa-tracker/update/`에 저장. 설치 및 업데이트에 `sudo` 불필요.
 

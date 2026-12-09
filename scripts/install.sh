@@ -1,6 +1,50 @@
 #!/bin/sh
 set -eu
 
+download_release() {
+    case "$(uname -s):$(uname -m)" in
+        Darwin:arm64) platform=darwin-arm64 ;;
+        Darwin:x86_64) platform=darwin-amd64 ;;
+        Linux:x86_64) platform=linux-amd64 ;;
+        *)
+            printf '%s\n' 'No Wuwa Tracker release for this OS and architecture.' >&2
+            exit 1
+            ;;
+    esac
+
+    repository=https://github.com/shabatoily/wuwa-tracker
+    latest=$(curl -fsSL --proto '=https' --proto-redir '=https' \
+        -o /dev/null -w '%{url_effective}' "$repository/releases/latest")
+    tag=${latest#"$repository/releases/tag/"}
+    case "$tag" in
+        *[!a-zA-Z0-9.+-]*)
+            printf '%s\n' 'Could not determine the latest Wuwa Tracker release tag.' >&2
+            exit 1
+            ;;
+        v[0-9]*) ;;
+        *)
+            printf '%s\n' 'Could not determine the latest Wuwa Tracker release tag.' >&2
+            exit 1
+            ;;
+    esac
+
+    package="wuwa-tracker-$tag-$platform"
+    temporary_dir=$(mktemp -d)
+    trap 'rm -rf "$temporary_dir"' EXIT
+    archive="$temporary_dir/$package.tar.gz"
+    printf 'Downloading Wuwa Tracker %s for %s\n' "$tag" "$platform"
+    curl -fsSL --proto '=https' --proto-redir '=https' -o "$archive" \
+        "$repository/releases/download/$tag/$package.tar.gz"
+
+    for binary do
+        tar -xOzf "$archive" "$package/$binary" > "$temporary_dir/$binary"
+        if [ ! -s "$temporary_dir/$binary" ]; then
+            printf 'Release executable is missing or empty: %s\n' "$binary" >&2
+            exit 1
+        fi
+    done
+}
+
 case $#:${1-} in
     0:)
         set -- wuwa-tracker-cli
@@ -19,15 +63,8 @@ case $#:${1-} in
 esac
 
 : "${HOME:?HOME is not set}"
-release_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 bin_dir="$HOME/.wuwa-tracker/bin"
-
-for binary do
-    if [ ! -f "$release_dir/$binary" ]; then
-        printf 'Release executable is missing: %s\n' "$release_dir/$binary" >&2
-        exit 1
-    fi
-done
+download_release "$@"
 
 mkdir -p "$bin_dir"
 for binary do
@@ -35,7 +72,7 @@ for binary do
     if [ -e "$destination" ] || [ -L "$destination" ]; then
         printf 'Already exists: %s\n' "$destination"
     else
-        install -m 0755 "$release_dir/$binary" "$destination"
+        install -m 0755 "$temporary_dir/$binary" "$destination"
         printf 'Installed: %s\n' "$destination"
     fi
 done
