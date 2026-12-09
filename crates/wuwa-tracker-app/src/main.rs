@@ -3,6 +3,9 @@ use wuwa_tracker::service::Service;
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    if wuwa_tracker::update::run_helper()? {
+        return Ok(());
+    }
     wuwa_tracker::run_gui(run_gui).await
 }
 
@@ -20,6 +23,9 @@ fn run_gui(service: Service) -> Result<()> {
             wuwa_tracker::api::get_i18n,
             wuwa_tracker::api::export_report,
             wuwa_tracker::api::export_backup,
+            wuwa_tracker::api::check_update,
+            wuwa_tracker::api::install_update,
+            wuwa_tracker::api::update_restart_error,
         ])
         .run(tauri::generate_context!())?;
     Ok(())

@@ -33,6 +33,18 @@ pub async fn fetch_config(lang: &str) -> Result<ConfigResponse, String> {
     }
 }
 
+pub async fn check_update() -> Result<Option<String>, String> {
+    invoke_no_args("check_update").await
+}
+
+pub async fn install_update(version: &str) -> Result<(), String> {
+    invoke("install_update", &serde_json::json!({ "version": version })).await
+}
+
+pub async fn update_restart_error() -> Result<Option<String>, String> {
+    invoke_no_args("update_restart_error").await
+}
+
 pub async fn fetch_players() -> Result<PlayersResponse, String> {
     if is_tauri() {
         invoke_no_args("list_players").await
@@ -146,7 +158,7 @@ async fn invoke_no_args<T: DeserializeOwned>(command: &str) -> Result<T, String>
     serde_wasm_bindgen::from_value(value).map_err(display_error)
 }
 
-fn is_tauri() -> bool {
+pub(crate) fn is_tauri() -> bool {
     Reflect::get(
         &web_sys::window().expect("window").into(),
         &JsValue::from_str("__TAURI__"),

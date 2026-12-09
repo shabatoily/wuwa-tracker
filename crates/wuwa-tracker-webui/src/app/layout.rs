@@ -1,5 +1,5 @@
 use super::state::{AppState, Page};
-use crate::i18n::Locale;
+use crate::{api, i18n::Locale};
 use leptos::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
@@ -41,6 +41,9 @@ pub(super) fn Header(state: AppState) -> impl IntoView {
                 </h1>
             </div>
             <div class="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                <Show when=api::is_tauri>
+                    <UpdateControl state />
+                </Show>
                 <div class="flex items-center bg-slate-950/60 p-1 rounded-lg border border-slate-800/80">
                     <button
                         class=move || locale_button_class(state.i18n.locale() == Locale::Ko)
@@ -58,6 +61,71 @@ pub(super) fn Header(state: AppState) -> impl IntoView {
                 </div>
             </div>
         </header>
+    }
+}
+
+#[component]
+fn UpdateControl(state: AppState) -> impl IntoView {
+    let available = RwSignal::new(None::<String>);
+    let status = RwSignal::new(None::<&'static str>);
+    let error = RwSignal::new(None::<String>);
+    let busy = RwSignal::new(false);
+    spawn_local(async move {
+        if let Ok(Some(message)) = api::update_restart_error().await {
+            error.set(Some(message));
+        }
+    });
+
+    view! {
+        <div class="max-w-xs text-xs">
+            <button
+                class=page_tab_class(false)
+                disabled=move || busy.get()
+                on:click=move |_| {
+                    busy.set(true);
+                    error.set(None);
+                    let version = available.get_untracked();
+                    spawn_local(async move {
+                        if let Some(version) = version {
+                            status.set(Some("update.installing"));
+                            match api::install_update(&version).await {
+                                Ok(()) => return,
+                                Err(message) => {
+                                    available.set(None);
+                                    status.set(None);
+                                    error.set(Some(message));
+                                }
+                            }
+                        } else {
+                            status.set(Some("update.checking"));
+                            match api::check_update().await {
+                                Ok(Some(version)) => {
+                                    available.set(Some(version));
+                                    status.set(None);
+                                }
+                                Ok(None) => status.set(Some("update.latest")),
+                                Err(message) => {
+                                    status.set(None);
+                                    error.set(Some(message));
+                                }
+                            }
+                        }
+                        busy.set(false);
+                    });
+                }
+            >
+                {move || match available.get() {
+                    Some(version) => state.i18n.format("update.install", &[("version", version)]),
+                    None => state.i18n.text("update.check"),
+                }}
+            </button>
+            <p role="status" class="mt-1 text-slate-300">
+                {move || status.get().map(|key| state.i18n.text(key))}
+            </p>
+            <p role="alert" class="mt-1 text-red-300 break-words">
+                {move || error.get()}
+            </p>
+        </div>
     }
 }
 
