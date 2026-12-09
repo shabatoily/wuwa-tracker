@@ -37,7 +37,7 @@ enum Command {
     Serve(http::ServeArgs),
     #[command(about = "Print the application version")]
     Version,
-    #[command(about = "Update the desktop app and CLI together")]
+    #[command(about = "Update the installed Wuwa Tracker executables")]
     Update,
     #[command(about = "Scan a game directory or log file for a tracking URL")]
     Scan(cli::ScanArgs),

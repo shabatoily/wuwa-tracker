@@ -149,12 +149,23 @@ cargo run -p wuwa-tracker --no-default-features --bin wuwa-tracker-cli -- db cha
 cargo run -p wuwa-tracker --no-default-features --bin wuwa-tracker-cli -- --dbpath ./store.json --logpath ./wuwa-tracker.log serve
 ```
 
-## 업데이트
+## 설치 및 업데이트
 
-- GitHub 릴리즈 압축 파일을 풀고 GUI와 CLI를 쓰기 가능한 같은 폴더에 유지.
-- CLI에서 `wuwa-tracker-cli update`로 두 실행 파일 업데이트. Windows에서는 CLI 종료 후 적용.
-- 데스크톱 앱에서 **업데이트 확인** → **설치 후 재시작** 선택 시 두 실행 파일 업데이트 후 앱 재시작.
-- 업데이트 기능이 들어간 첫 릴리즈는 수동 설치 필요.
+macOS와 Linux에서 CLI만 시스템 경로에 설치하려면 GitHub 릴리즈 압축을 푼 폴더에서 실행.
+
+```bash
+sudo mkdir -p /usr/local/bin
+sudo install -m 0755 ./wuwa-tracker-cli /usr/local/bin/wuwa-tracker-cli
+wuwa-tracker-cli version
+sudo /usr/local/bin/wuwa-tracker-cli update
+```
+
+설치 폴더에 현재 사용자 쓰기 권한이 있으면 일반 권한으로 설치 및 업데이트.
+
+- macOS GUI는 해당 아키텍처의 기존 `tar.gz`에서 `wuwa-tracker`를 꺼내 사용자 쓰기 권한이 있는 폴더에서 실행. 배포 과정에 Developer ID 서명이나 공증 필요 없음. macOS가 확인되지 않은 개발자의 앱으로 실행을 차단할 수 있음.
+- **업데이트 확인** → **설치 후 재시작** 선택 시 데스크톱 앱 업데이트 및 재시작.
+- 같은 폴더에 GUI와 CLI가 모두 있으면 함께 업데이트. 단독으로 설치한 경우 해당 실행 파일만 업데이트. Windows CLI는 종료 후 적용.
+- 단독 업데이트를 지원하는 첫 릴리즈는 수동 설치 필요.
 
 ## API Spec
 
