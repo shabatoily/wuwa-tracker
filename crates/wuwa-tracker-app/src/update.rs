@@ -2,6 +2,7 @@ mod archive;
 mod github;
 
 use anyhow::{ensure, Context, Result};
+use github::Package;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -45,12 +46,21 @@ impl Plan {
 }
 
 #[cfg(feature = "gui")]
-pub(crate) async fn check() -> Result<Option<String>> {
+pub(crate) async fn check() -> Result<Option<wuwa_tracker_types::UpdateOffer>> {
     let root = install_root()?;
     let client = github::client()?;
-    Ok(github::latest(&client, rollback_dir(&root).exists())
+    let download_only = is_macos_bundle(&root);
+    let (package, repair) = if download_only {
+        (Package::Dmg, false)
+    } else {
+        (Package::Archive, rollback_dir(&root).try_exists()?)
+    };
+    Ok(github::latest(&client, package, repair)
         .await?
-        .map(|candidate| candidate.version.to_string()))
+        .map(|candidate| wuwa_tracker_types::UpdateOffer {
+            version: candidate.version.to_string(),
+            download_only,
+        }))
 }
 
 pub(crate) async fn run_cli() -> Result<()> {
@@ -74,11 +84,41 @@ pub(crate) async fn run_cli() -> Result<()> {
 }
 
 #[cfg(feature = "gui")]
-pub(crate) async fn restart_with_update(version: &str) -> Result<()> {
+pub(crate) async fn install_gui_update(version: &str) -> Result<bool> {
+    if is_macos_bundle(&install_root()?) {
+        let client = github::client()?;
+        let candidate = github::latest(&client, Package::Dmg, false)
+            .await?
+            .context("The selected update is no longer available")?;
+        ensure!(
+            candidate.version.to_string() == version,
+            "A newer release is available. Check for updates again."
+        );
+        let url = candidate.download_url();
+        tokio::task::spawn_blocking(move || {
+            let status = Command::new("/usr/bin/open").arg(url).status()?;
+            ensure!(status.success(), "Could not open the macOS update download");
+            Ok::<(), anyhow::Error>(())
+        })
+        .await??;
+        return Ok(false);
+    }
+
     let (stage, plan) = prepare(Some(version), true)
         .await?
         .context("The selected update is no longer available")?;
-    start_helper(stage, &plan)
+    start_helper(stage, &plan)?;
+    Ok(true)
+}
+
+#[cfg(feature = "gui")]
+fn is_macos_bundle(executable_directory: &Path) -> bool {
+    cfg!(target_os = "macos")
+        && executable_directory.ends_with("Contents/MacOS")
+        && executable_directory
+            .ancestors()
+            .nth(2)
+            .is_some_and(|bundle| bundle.extension().is_some_and(|ext| ext == "app"))
 }
 
 #[cfg(feature = "gui")]
@@ -94,7 +134,9 @@ async fn prepare(version: Option<&str>, restart: bool) -> Result<Option<(TempDir
     })
     .await??;
     let client = github::client()?;
-    let Some(candidate) = github::latest(&client, rollback_dir(&root).try_exists()?).await? else {
+    let Some(candidate) =
+        github::latest(&client, Package::Archive, rollback_dir(&root).try_exists()?).await?
+    else {
         return Ok(None);
     };
     let target = candidate.version.to_string();
@@ -366,6 +408,15 @@ mod tests {
             restart: false,
         };
         (root, stage, plan)
+    }
+
+    #[cfg(all(target_os = "macos", feature = "gui"))]
+    #[test]
+    fn treats_a_macos_app_bundle_as_a_disk_image_installation() {
+        assert!(is_macos_bundle(Path::new(
+            "/Applications/Wuwa Tracker.app/Contents/MacOS"
+        )));
+        assert!(!is_macos_bundle(Path::new("/usr/local/bin")));
     }
 
     #[test]

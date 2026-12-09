@@ -3,6 +3,12 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateOffer {
+    pub version: String,
+    pub download_only: bool,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 /// 뽑기 기록 API 요청에 필요한 URL payload입니다.

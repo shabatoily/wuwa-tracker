@@ -33,7 +33,7 @@ pub async fn fetch_config(lang: &str) -> Result<ConfigResponse, String> {
     }
 }
 
-pub async fn check_update() -> Result<Option<String>, String> {
+pub async fn check_update() -> Result<Option<UpdateOffer>, String> {
     invoke_no_args("check_update").await
 }
 

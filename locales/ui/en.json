@@ -5,6 +5,8 @@
     "update.check": "Check for updates",
     "update.checking": "Checking for updates…",
     "update.install": "Install v{version} and restart",
+    "update.download": "Download v{version} (.dmg)",
+    "update.download_opened": "Quit Wuwa Tracker, then open the downloaded disk image and replace the app in Applications.",
     "update.installing": "Preparing the update…",
     "update.latest": "Wuwa Tracker is up to date.",
     "nav.dashboard": "Dashboard",

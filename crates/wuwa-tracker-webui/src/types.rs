@@ -2,7 +2,7 @@ use serde::Serialize;
 
 pub use wuwa_tracker_types::{
     CharacterSummary, ConfigResponse, ExportResponse, FiveStarRecord, LuckScoreThreshold,
-    PlayersResponse, Record, ScanResponse, Stats, StatsResponse,
+    PlayersResponse, Record, ScanResponse, Stats, StatsResponse, UpdateOffer,
 };
 
 #[derive(Serialize)]
