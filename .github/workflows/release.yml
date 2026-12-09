@@ -101,6 +101,7 @@ jobs:
           TARGET="wuwa-tracker-${VERSION}-${{ matrix.os }}-${{ matrix.arch }}"
           mkdir -p "dist/${TARGET}"
           cp README.md "dist/${TARGET}/"
+          install -m 0755 scripts/install.sh "dist/${TARGET}/install.sh"
           cp target/release/wuwa-tracker "dist/${TARGET}/wuwa-tracker"
           cp target/release/wuwa-tracker-cli "dist/${TARGET}/wuwa-tracker-cli"
           tar -czf "dist/${TARGET}.tar.gz" -C dist "${TARGET}"
