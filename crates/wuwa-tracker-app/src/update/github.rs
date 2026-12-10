@@ -110,11 +110,13 @@ fn asset_name(tag: &str, os: &str, arch: &str, package: Package) -> Result<Strin
 }
 
 pub(super) async fn download(client: &Client, asset: &Asset, destination: &Path) -> Result<()> {
-    let expected_digest = asset
+    let digest_hex = asset
         .digest
         .as_deref()
         .and_then(|digest| digest.strip_prefix("sha256:"))
-        .filter(|digest| digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .context("Release asset has no valid SHA-256 digest")?;
+    let mut expected_digest = [0; 32];
+    hex::decode_to_slice(digest_hex, &mut expected_digest)
         .context("Release asset has no valid SHA-256 digest")?;
     ensure!(
         asset.size > 0 && asset.size <= MAX_ARCHIVE_BYTES,
@@ -139,8 +141,7 @@ pub(super) async fn download(client: &Client, asset: &Asset, destination: &Path)
         archive.write_all(&chunk).await?;
     }
     ensure!(
-        size == asset.size
-            && format!("{:x}", digest.finalize()).eq_ignore_ascii_case(expected_digest),
+        size == asset.size && digest.finalize().as_slice() == expected_digest,
         "Release asset failed integrity verification"
     );
     archive.flush().await?;
