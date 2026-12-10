@@ -17,6 +17,7 @@ tauri-build = { workspace = true, optional = true }
 anyhow.workspace = true
 axum.workspace = true
 clap.workspace = true
+hex = "0.4"
 reqwest.workspace = true
 semver = "1"
 serde.workspace = true
